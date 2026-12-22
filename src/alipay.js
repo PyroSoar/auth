@@ -259,24 +259,37 @@ module.exports = class extends Base {
       access_token: response.access_token,
       user_id: response.user_id,
       open_id: response.open_id,
+      // 应用已加入开放平台「应用分组」时，换取令牌会同时返回 union_id（跨应用唯一）；
+      // 兼容网关/SDK 可能使用的 camelCase / 无下划线写法。
+      union_id: response.union_id || response.unionId || response.unionid,
       refresh_token: response.refresh_token,
       expires_in: response.expires_in,
       re_expires_in: response.re_expires_in,
     };
   }
 
-  async getUserInfoByToken({ access_token, user_id, open_id }) {
+  async getUserInfoByToken({ access_token, user_id, open_id, union_id }) {
     const info = await callGateway('alipay.user.info.share', {
       auth_token: access_token,
     });
 
+    const unionId = union_id || info.union_id || info.unionId || info.unionid;
+    const openId = open_id || info.open_id;
+
     return await this.formatUserResponse({
-      id: open_id || info.open_id || info.user_id || user_id,
+      // 优先 unionid：同一支付宝用户在应用分组下的不同应用（网页 / 小程序等）拿到同一个标识，
+      // 这样网页 OAuth 绑定的账号与支付宝小程序登录可以通过同一个 platform_id 命中。
+      // 应用未加入应用分组（网关不返回 union_id）时退回 openid，再退回 user_id。
+      id: unionId || openId || info.user_id || user_id,
       name: info.nick_name || '支付宝用户',
       email: undefined,
       url: undefined,
       avatar: info.avatar || undefined,
-      originalResponse: info,
+      originalResponse: {
+        ...info,
+        union_id: unionId || undefined,
+        open_id: openId || undefined,
+      },
     }, 'alipay');
   }
 };
